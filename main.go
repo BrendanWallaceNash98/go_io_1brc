@@ -31,7 +31,7 @@ func ProccessLine(line []byte) (string, float64) {
 }
 
 func processFile(file *os.File, chunkStart int64, chunkEnd int64, results chan *models.WeatherStations, wg *sync.WaitGroup) {
-	wso := models.IntialiseWeatherStation()
+	wso := models.IntialiseWeatherStations()
 	defer wg.Done()
 	_, err := file.Seek(chunkStart, 0)
 	if err != nil {
@@ -114,9 +114,9 @@ func main() {
 		close(results)
 	}(wg, results)
 
-	var finalWeatherStations models.WeatherStations
+	finalWeatherStations := models.IntialiseWeatherStations()
 	for weatherStations := range results {
-		finalWeatherStations.Mu.Lock()
+		finalWeatherStations.Mu.RLock()
 		for _, name := range weatherStations.WeatherStationsName {
 			if fws, exists := finalWeatherStations.WeatherStationsMap[name]; exists {
 				fws.MergeStations(weatherStations.WeatherStationsMap[name])

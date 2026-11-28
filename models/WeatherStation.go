@@ -21,7 +21,7 @@ type WeatherStations struct {
 	Mu                  sync.RWMutex
 }
 
-func IntialiseWeatherStation() *WeatherStations {
+func IntialiseWeatherStations() *WeatherStations {
 	wsMap := make(map[string]*WeatherStation)
 	var wsSlice []string
 	WeatherStationsObj := WeatherStations{
