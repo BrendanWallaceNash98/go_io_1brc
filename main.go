@@ -30,11 +30,16 @@ func ProccessLine(line []byte) (string, float64) {
 	return stationName, temp
 }
 
-func processFile(file *os.File, chunkStart int64, chunkEnd int64, results chan models.WeatherStations, wg *sync.WaitGroup) {
+func processFile(file *os.File, chunkStart int64, chunkEnd int64, results chan *models.WeatherStations, wg *sync.WaitGroup) {
 	wso := models.IntialiseWeatherStation()
 	defer wg.Done()
+	_, err := file.Seek(chunkStart, 0)
+	if err != nil {
+		logger.LogError(err)
+		return
+	}
+
 	if chunkStart > 0 {
-		file.Seek(chunkStart-1, 0)
 		reader := bufio.NewReader(file)
 		if _, err := reader.ReadBytes('\n'); err != nil {
 			logger.LogError(err)
@@ -80,7 +85,7 @@ func main() {
 	fileSize := fileInfo.Size()
 	chunkSize := fileSize / int64(numWorker)
 
-	results := make(chan models.WeatherStations, numWorker)
+	results := make(chan *models.WeatherStations, numWorker)
 	wg := new(sync.WaitGroup)
 
 	for i := range numWorker {
@@ -93,27 +98,34 @@ func main() {
 
 		go func(start, end int64) {
 			file, err := os.Open(filename)
-			logger.LogError(err)
+			if err != nil {
+				logger.PanicError(err)
+				wg.Done()
+				return
+			}
 			defer file.Close()
 			processFile(file, start, end, results, wg)
 		}(start, end)
 
 	}
 
-	go func(wg *sync.WaitGroup, results chan models.WeatherStations) {
+	go func(wg *sync.WaitGroup, results chan *models.WeatherStations) {
 		wg.Wait()
 		close(results)
 	}(wg, results)
 
-	finalWeatherStations := models.IntialiseWeatherStation()
+	var finalWeatherStations models.WeatherStations
 	for weatherStations := range results {
+		finalWeatherStations.Mu.Lock()
 		for _, name := range weatherStations.WeatherStationsName {
 			if fws, exists := finalWeatherStations.WeatherStationsMap[name]; exists {
 				fws.MergeStations(weatherStations.WeatherStationsMap[name])
 			} else {
-				finalWeatherStations.AddCalculatedWeatherStation(*weatherStations.WeatherStationsMap[name])
+				avgVal := weatherStations.WeatherStationsMap[name].Avg
+				finalWeatherStations.AddCalculatedWeatherStation(name, avgVal)
 			}
 		}
+		finalWeatherStations.Mu.Unlock()
 	}
 
 	outPutFile, err := os.Create("/Users/brendanwallace-nash/OneBillionRowChallenge/data/output.txt")

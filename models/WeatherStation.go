@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"math"
+	"sync"
 )
 
 type WeatherStation struct {
@@ -17,27 +18,31 @@ type WeatherStation struct {
 type WeatherStations struct {
 	WeatherStationsMap  map[string]*WeatherStation
 	WeatherStationsName []string
+	Mu                  sync.RWMutex
 }
 
-func IntialiseWeatherStation() WeatherStations {
+func IntialiseWeatherStation() *WeatherStations {
 	wsMap := make(map[string]*WeatherStation)
 	var wsSlice []string
 	WeatherStationsObj := WeatherStations{
 		WeatherStationsMap:  wsMap,
 		WeatherStationsName: wsSlice,
+		Mu:                  sync.RWMutex{},
 	}
 
-	return WeatherStationsObj
+	return &WeatherStationsObj
 }
 
-func (ws *WeatherStations) AddCalculatedWeatherStation(w WeatherStation) error {
-	if _, exists := ws.WeatherStationsMap[w.Name]; exists {
-		return fmt.Errorf("weatherstation already exists, cannot add to map")
-	}
-	ws.WeatherStationsMap[w.Name] = &w
-	ws.WeatherStationsName = append(ws.WeatherStationsName, w.Name)
+func (ws *WeatherStations) AddCalculatedWeatherStation(name string, tmp float64) {
+	ws.Mu.Lock()
+	defer ws.Mu.Unlock()
 
-	return nil
+	val, exists := ws.WeatherStationsMap[name]
+	if exists {
+		val.AddNewValue(tmp)
+	} else {
+		ws.AddWeatherStation(name, tmp)
+	}
 }
 
 func (ws *WeatherStation) InitialiseWeatherStation(name string, temp float64) {
@@ -63,17 +68,17 @@ func (ws *WeatherStation) AddNewValue(temp float64) {
 	}
 }
 
-func (wso *WeatherStation) MergeStations(_wso *WeatherStation) error {
-	if wso.Name != _wso.Name {
+func (ws *WeatherStation) MergeStations(_ws *WeatherStation) error {
+	if ws.Name != _ws.Name {
 		return fmt.Errorf("not the same weatherstation, should not merge")
 	}
-	wso.Count += _wso.Count
-	wso.Sum += _wso.Sum
-	if wso.Min > _wso.Min {
-		wso.Min = _wso.Min
+	ws.Count += _ws.Count
+	ws.Sum += _ws.Sum
+	if ws.Min > _ws.Min {
+		ws.Min = _ws.Min
 	}
-	if wso.Max < _wso.Max {
-		wso.Max = _wso.Max
+	if ws.Max < _ws.Max {
+		ws.Max = _ws.Max
 	}
 	return nil
 }
@@ -84,14 +89,8 @@ func (ws *WeatherStation) CalAverageTemp() {
 	ws.Avg = math.Round(avg*ratio) / ratio
 }
 
-func (wso *WeatherStations) AddWeatherStation(name string, tmp float64) {
-	val, exists := wso.WeatherStationsMap[name]
-	if exists {
-		val.AddNewValue(tmp)
-	} else {
-		ws := &WeatherStation{}
-		ws.InitialiseWeatherStation(name, tmp)
-		wso.WeatherStationsMap[name] = ws
-		wso.WeatherStationsName = append(wso.WeatherStationsName, name)
-	}
+func (ws *WeatherStations) AddWeatherStation(name string, tmp float64) {
+	ws.WeatherStationsMap[name] = &WeatherStation{}
+	ws.WeatherStationsMap[name].InitialiseWeatherStation(name, tmp)
+	ws.WeatherStationsName = append(ws.WeatherStationsName, name)
 }
